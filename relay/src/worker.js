@@ -19,6 +19,7 @@
 //     DELETE /api/t/:id/slips/:sid                            -> {v}
 //     POST   /api/t/:id/label              {label}            -> {ok}
 //     POST   /api/t/:id/leave                                 -> {ok}
+//     POST   /api/t/:id/clear              {which}            -> {removed}   ('done' = cashed and busted, 'all')
 //     POST   /api/t/:id/sharekey                              -> {url}       (link for the iPhone Share button)
 //   iPhone Share button (Shortcuts app: Extract Text from Image -> POST here)
 //     POST   /api/shot?key=<ticker>.<token>  {text} or plain text  -> a sentence saying what was added
@@ -153,6 +154,36 @@ async function shareShot(req, db, url) {
   return say(short + (updated ? 'Updated ' : 'Added ') + s.name + ' on ' + ((t && t.label) || 'your ticker') + ':\n' + s.legs.map((l) => '• ' + l.text).join('\n'));
 }
 
+// Take tickets off the ticker once they've cashed or busted, if the owner turned that on (settings.clear, in minutes).
+// The ticker reports status every few seconds to 5 minutes, so the timing is approximate.
+async function clearFinished(db, id, snap, now) {
+  const t = await db.prepare('SELECT settings FROM tickers WHERE id = ?').bind(id).first();
+  const st = JSON.parse((t && t.settings) || '{}');
+  const mins = Number(st.clear) || 0;
+  const done = {};
+  for (const s of snap) if (s && s.id && (s.status === 'cashed' || s.status === 'busted')) done[s.id] = (st.done && st.done[s.id]) || now;
+  const gone = mins ? Object.keys(done).filter((k) => now - done[k] >= mins * 60000) : [];
+  if (JSON.stringify(done) !== JSON.stringify(st.done || {})) {
+    // re-read so a setting changed in between isn't lost
+    const t2 = await db.prepare('SELECT settings FROM tickers WHERE id = ?').bind(id).first();
+    const cur = JSON.parse((t2 && t2.settings) || '{}');
+    cur.done = done;
+    await db.prepare('UPDATE tickers SET settings = ? WHERE id = ?').bind(JSON.stringify(cur), id).run();
+  }
+  if (gone.length) await removeSlips(db, id, gone);
+}
+async function removeSlips(db, id, ids) {
+  for (let tries = 0; tries < 5; tries++) {
+    const t = await db.prepare('SELECT v, slips FROM tickers WHERE id = ?').bind(id).first();
+    if (!t) return null;
+    const all = JSON.parse(t.slips), slips = all.filter((x) => !ids.includes(x.id));
+    if (slips.length === all.length) return t.v;
+    const r = await db.prepare('UPDATE tickers SET slips = ?, v = v + 1 WHERE id = ? AND v = ?').bind(JSON.stringify(slips), id, t.v).run();
+    if (r.meta.changes) return t.v + 1;
+  }
+  return null;
+}
+
 let schemaReady = null;
 function ensureSchema(db) {
   if (!schemaReady) {
@@ -228,6 +259,7 @@ async function route(req, db, url) {
       const snap = Array.isArray(body.snap) ? body.snap.slice(0, MAX_SLIPS) : [];
       await db.prepare('UPDATE tickers SET status = ?, snap = ?, seen = ? WHERE id = ?')
         .bind(String(body.status || '').slice(0, 80), JSON.stringify(snap), now, id).run();
+      await clearFinished(db, id, snap, now);
       return json({ ok: true });
     }
     if (sub === 'code' && req.method === 'POST') {
@@ -287,6 +319,15 @@ async function route(req, db, url) {
       ]);
       return json({ url: url.origin + '/api/shot?key=' + id + '.' + key });
     }
+    if (sub === 'clear' && req.method === 'POST') {
+      // {which: 'done'} takes off cashed and busted tickets, {which: 'all'} clears the ticker
+      const body = await readJSON(req);
+      const t = await db.prepare('SELECT slips, snap FROM tickers WHERE id = ?').bind(id).first();
+      const ids = body.which === 'all' ? JSON.parse(t.slips).map((x) => x.id)
+        : JSON.parse(t.snap).filter((x) => x && (x.status === 'cashed' || x.status === 'busted')).map((x) => x.id);
+      const v = ids.length ? await removeSlips(db, id, ids) : null;
+      return json({ removed: ids.length, v });
+    }
     if (sub.startsWith('slips/') && req.method === 'DELETE') {
       const sid = decodeURIComponent(sub.slice('slips/'.length));
       for (let tries = 0; tries < 5; tries++) {
@@ -304,6 +345,7 @@ async function route(req, db, url) {
       const cur = JSON.parse((t && t.settings) || '{}');
       if (typeof body.on === 'boolean') cur.on = body.on;
       if (['tickets', 'team', 'lofi', 'city'].includes(body.mode)) cur.mode = body.mode;
+      if ([0, 5, 30, 120].includes(body.clear)) cur.clear = body.clear;   // minutes after a ticket cashes or busts before it comes off (0 = never)
       if (typeof body.team === 'string' && /^[A-Z]{2,4}$/.test(body.team)) cur.team = body.team;
       await db.prepare('UPDATE tickers SET settings = ? WHERE id = ?').bind(JSON.stringify(cur), id).run();
       return json({ ok: true, settings: cur });
