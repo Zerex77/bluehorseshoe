@@ -37,7 +37,9 @@ CONFETTI = [GOLD, BLUE, GREEN, RED, (255, 120, 200), WHITE]
 XMAS_FROM, XMAS_TO = 1797915600, 1798542000          # 2026-12-22 05:00 UTC .. 2026-12-29 11:00 UTC
 XMAS_CONFETTI = [(230, 40, 50), (40, 190, 80), GOLD, WHITE, (230, 40, 50), (40, 190, 80)]
 XMAS_WORDS = {'WINNER!': 'NICE LIST!', 'COVERED!': 'WRAPPED!', 'BREAKAWAY!': 'SLEIGH RIDE!', 'CAUGHT IT!': 'UNWRAPPED!',
-              'DIME!': 'DELIVERED!', 'HIT!': 'HO HO HO!', 'NO GOOD': 'NAUGHTY!', 'TOUCHDOWN!': 'HO HO TD!'}
+              'DIME!': 'DELIVERED!', 'HIT!': 'HO HO HO!', 'NO GOOD': 'NAUGHTY!', 'TOUCHDOWN!': 'HO HO TD!',
+              'TD PASS!': 'GIFT TD!', 'HOUSE CALL!': 'CHIMNEY CALL!', 'DUAL THREAT!': 'DOUBLE GIFT!', 'LOCKED DOWN!': 'FROZEN!',
+              'UPSET!': 'SNOWED IN!', 'COMEBACK!': 'MIRACLE!', 'CLUTCH!': 'JINGLE BELL!'}
 XRED, XGREEN, XWHITE = (230, 35, 45), (35, 185, 75), (245, 245, 250)
 _NORMAL_CONFETTI = list(CONFETTI)
 
@@ -1699,11 +1701,344 @@ def anim_score_any(w, text):
     _score_turn[0] += 1
     return fn(w, text)
 
+# ---------------------------------------------------------------- more leg animations (previews; not picked live yet)
+LINE_RED = (190, 40, 45)
+
+
+def _say(d, w, word, col, x, font=None):
+    """Big word starting at x (left-aligned), Christmas swap applied, shrunk if it would run off the strip."""
+    if xmas():
+        word = XMAS_WORDS.get(word, word)
+    f = R.smaller(font or R.F_FLASH, word, w - x - 2)
+    asc, desc = f.getmetrics()
+    y = (H - asc - desc) // 2 + 1
+    for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        d.text((x + ox, y + oy), word, font=f, fill=(0, 0, 0))
+    d.text((x, y), word, font=f, fill=col)
+
+
+def _gift(d, x, y, col, rib):
+    """A wrapped present, 11x7 with a bow, bottom-left at (x, y)."""
+    d.rectangle((x, y - 6, x + 10, y), fill=col)
+    d.line((x + 5, y - 6, x + 5, y), fill=rib)
+    d.line((x, y - 3, x + 10, y - 3), fill=rib)
+    d.line((x + 3, y - 8, x + 4, y - 7), fill=rib)
+    d.line((x + 7, y - 8, x + 6, y - 7), fill=rib)
+
+
+def anim_tdpass(w, text):
+    """Throws a TD: the QB fires into the end zone, the receiver catches it and spikes it."""
+    ez = w - 40
+    qb, rec = 22, w - 20
+    drop, flight, spike = int(0.5 * FPS), int(1.0 * FPS), int(0.5 * FPS)
+    fw = Particles()
+    for i in range(drop + flight + spike + int(1.4 * FPS)):
+        img, d = canvas(w, TURF)
+        d.rectangle((ez, 0, w, H), fill=ENDZONE)
+        for k in range(ez - 24, -1, -24):
+            d.line((k, 0, k, H), fill=TURF_LINE)
+        d.line((ez, 0, ez, H), fill=WHITE)
+        if i < drop:
+            _player(d, qb, 30, 'throw_back' if i < drop - 4 else 'throw')
+            football(d, qb - 5, 6, 0, 0.6)
+            _player(d, rec - 30 + i, 30, 'run', i)
+        elif i < drop + flight:
+            t = (i - drop) / flight
+            _player(d, qb, 30, 'throw')
+            _player(d, rec - 30 + drop + t * (30 - drop), 30, 'catch' if t > 0.75 else 'run', i)
+            football(d, qb + 6 + (rec - qb - 6) * t, 8 - 16 * math.sin(math.pi * t) * 0.6 + 2 * t, i, 0.9)
+        else:
+            k = i - drop - flight
+            if k < spike:
+                _player(d, qb, 30, 'arms_up', i)   # the spike: ball slams down and bounces off
+                _player(d, rec, 30, 'throw', i)
+                q = k / spike
+                by = 10 + 20 * min(1, q * 3) - (10 * math.sin(math.pi * (q * 3 - 1) / 2) if q > 1 / 3 else 0)
+                football(d, rec + 6 + q * 14, by, i, 0.7)
+                if k == int(spike / 3):
+                    fw.burst(rec + 8, 29, 25, speed=(1, 3), cols=[WHITE, GOLD], up=1)
+            else:
+                _player(d, rec, 30, 'arms_up', i)
+                if k % 6 == 0:
+                    fw.burst(random.randint(ez - 60, w - 10), random.randint(4, 12), 24, speed=(1, 2.6), cols=[random.choice(CONFETTI)], life=(12, 22))
+                _say(d, ez - 4, 'TD PASS!', [GOLD, WHITE][(k // 4) % 2], 8)
+        fw.step(d, gravity=0.05, drag=0.93)
+        yield img, DT
+
+
+def anim_housecall(w, text):
+    """Longest rush / catch: the runner breaks free and the yard counter climbs as he goes."""
+    try:
+        yards = max(10, min(99, int(float(re.sub(r'[^\d.]', '', text or '') or 60))))
+    except ValueError:
+        yards = 60
+    n = int(2.2 * FPS)
+    dust = Particles()
+    for i in range(n):
+        t = i / n
+        img, d = canvas(w, TURF)
+        off = int(i * 8)
+        for k in range(-1, w // 30 + 2):
+            x = k * 30 - off % 30
+            d.line((x, 0, x, H), fill=TURF_LINE)
+        x = 30 + math.sin(t * math.pi) * 14
+        if i % 2 == 0:
+            dust.p.append([x - 6, 27, -random.uniform(2, 4), -random.uniform(0, 0.6), (110, 140, 90), 10])
+        dust.step(d, gravity=0.02)
+        for s in range(3):
+            d.line((x - 24 - s * 7, 10 + s * 6, x - 12 - s * 7, 10 + s * 6), fill=dim(WHITE, 0.55))
+        _runner(d, x, 29, i)
+        yd = int(yards * ease_out(t))
+        lab = '%d YDS' % yd
+        tw = R.text_w(R.F_FLASH, lab)
+        outline_text(d, w, lab, GOLD if yd < yards else WHITE, x=w - tw - 8)
+        yield img, DT
+    for f in slam(w, 'HOUSE CALL!', [GOLD, WHITE], bg=TURF, under=lambda im, d, i: _field_static(d, w)):
+        yield f
+
+
+def anim_count(w, text):
+    """Receptions / completions / carries: one ball drops onto the pile for each, and the count ticks up.
+    text: 'N|WORD', e.g. '7|CATCHES'."""
+    n_s, _, word = (text or '').partition('|')
+    try:
+        n = max(1, min(15, int(n_s)))
+    except ValueError:
+        n = 6
+    word = (word or 'CATCHES').upper()
+    gift = xmas()
+    each = int(0.22 * FPS)
+    spots = []   # pile: rows of 5, 4, 3, 2, 1
+    for row, cnt in enumerate((5, 4, 3, 2, 1)):
+        for c in range(cnt):
+            spots.append((10 + row * 7 + c * 14, 29 - row * 7))
+    sp = Particles()
+    for i in range(n * each + int(1.6 * FPS)):
+        img, d = canvas(w)
+        landed = min(n, i // each)
+        for k in range(landed):
+            sx, sy = spots[k]
+            if gift:
+                _gift(d, sx - 5, sy, (XRED, XGREEN, GOLD)[k % 3], XWHITE if k % 3 != 2 else XRED)
+            else:
+                football(d, sx, sy - 3, 0, 1.0)
+        if landed < n:   # the next one falling in
+            q = (i % each) / each
+            sx, sy = spots[landed]
+            fy = -6 + (sy + 6) * q * q
+            if gift:
+                _gift(d, sx - 5, fy, (XRED, XGREEN, GOLD)[landed % 3], XWHITE)
+            else:
+                football(d, sx, fy - 3, i, 1.0)
+            if i % each == each - 1:
+                sp.burst(sx, sy - 3, 8, speed=(0.5, 1.5), cols=[GOLD, WHITE], life=(6, 12))
+        sp.step(d)
+        lab = '%d %s' % (landed, word)
+        _say(d, w, lab, WHITE if landed < n else [GOLD, WHITE][(i // 5) % 2], 80)
+        yield img, DT
+
+
+def anim_dual(w, text):
+    """Rush + rec yards: split screen, a runner on the left and a catch on the right. DUAL THREAT!"""
+    half = w // 2
+    n = int(1.6 * FPS)
+    sp = Particles()
+    for i in range(n):
+        t = i / n
+        img, d = canvas(w)
+        d.rectangle((0, 0, half - 2, H), fill=TURF)
+        off = i * 7
+        for k in range(-1, half // 20 + 2):
+            x = k * 20 - off % 20
+            if x < half - 2:
+                d.line((x, 0, x, H), fill=TURF_LINE)
+        _runner(d, 18 + ease_out(t) * (half - 46), 29, i)
+        # right: the ball arcs in to the receiver
+        rx = w - 22
+        if t < 0.8:
+            q = t / 0.8
+            football(d, half + 6 + (rx - half - 6) * q, 22 - 18 * math.sin(math.pi * q), i, 0.8)
+            _player(d, rx, 30, 'run', i)
+        else:
+            _player(d, rx, 30, 'catch', i)
+            football(d, rx, 3, 0, 0.7)
+            if int(t * n) == int(0.8 * n):
+                sp.burst(rx, 4, 20, cols=[GOLD, WHITE])
+        sp.step(d)
+        for y in range(0, H, 2):   # the split
+            d.point((half - 1, y), fill=GOLD)
+        yield img, DT
+    for f in slam(w, 'DUAL THREAT!', [GOLD, WHITE]):
+        yield f
+
+
+def _lineman(d, x, ground, col, lean=0):
+    d.ellipse((x - 3, ground - 22, x + 3, ground - 16), fill=dim(col, 0.8))
+    d.rectangle((x - 4, ground - 16, x + 4, ground - 8), fill=col)
+    d.line((x - 4, ground - 14, x - 7 - lean, ground - 12), fill=col, width=2)
+    d.line((x - 2, ground - 8, x - 4, ground), fill=WHITE, width=2)
+    d.line((x + 2, ground - 8, x + 3, ground), fill=WHITE, width=2)
+
+
+def anim_locked(w, text):
+    """Under prop held: the runner hits a wall of linemen and goes nowhere. LOCKED DOWN!"""
+    wall = w - 48
+    n_run, n_hit = int(0.8 * FPS), int(0.9 * FPS)
+    sp = Particles()
+    for i in range(n_run + n_hit + int(1.4 * FPS)):
+        img, d = canvas(w, TURF)
+        for k in range(0, w, 30):
+            d.line((k, 0, k, H), fill=TURF_LINE)
+        shake = 1 if n_run <= i < n_run + 6 and i % 2 else 0
+        for k in range(4):
+            _lineman(d, wall + k * 11 + shake, 30, LINE_RED, lean=2 if i >= n_run else 0)
+        if i < n_run:
+            _runner(d, 10 + (wall - 18) * ease_out(i / n_run), 29, i)
+        else:
+            k = i - n_run
+            if k == 0:
+                sp.burst(wall - 6, 16, 26, cols=[WHITE, GOLD, (200, 200, 200)])
+            x = wall - 8 - min(k, 10) * 1.6
+            if k < 8:
+                _runner(d, x, 29, 0)
+            else:   # knocked down flat
+                d.ellipse((x - 18, 24, x - 12, 30), fill=GOLD)
+                d.line((x - 12, 27, x + 2, 28), fill=BLUE, width=3)
+                d.line((x + 2, 28, x + 8, 30), fill=WHITE, width=2)
+                football(d, x + 12, 28, i, 0.6)
+            if k >= n_hit:
+                _say(d, wall - 8, 'LOCKED DOWN!', [(120, 180, 255), WHITE][(k // 5) % 2], 4)
+        sp.step(d)
+        yield img, DT
+
+
+def anim_upset(w, text):
+    """Underdog moneyline: the whole strip shakes like an earthquake. UPSET! with the odds."""
+    odds = (text or '').strip()[:6]
+    n = int(2.6 * FPS)
+    rocks = Particles()
+    cracks = []
+    for i in range(n):
+        base, d = canvas(w)
+        amp = max(0, 3 - i // 18) if i < 50 else (1 if i % 7 == 0 else 0)
+        if i % 6 == 0 and len(cracks) < 6:   # cracks spread across the ground
+            x = random.randint(10, w - 10)
+            pts = [(x, 31)]
+            for _ in range(4):
+                pts.append((pts[-1][0] + random.randint(-5, 5), pts[-1][1] - random.randint(2, 4)))
+            cracks.append(pts)
+        for pts in cracks:
+            d.line(pts, fill=(120, 90, 60))
+        if i % 3 == 0 and i < 50:
+            rocks.burst(random.randint(0, w), 31, 4, speed=(0.8, 2.2), cols=[(140, 110, 80), (100, 80, 60)], up=1.5, life=(10, 18))
+        rocks.step(d, gravity=0.15)
+        word = XMAS_WORDS['UPSET!'] if xmas() else 'UPSET!'
+        tw = R.text_w(R.F_FLASH, word)
+        ow = R.text_w(R.F_FLASH, odds) if odds else 0
+        x = (w - tw - (ow + 10 if odds else 0)) // 2
+        _say(d, w, word, [RED, GOLD, WHITE][(i // 4) % 3], x)
+        if odds:
+            outline_text(d, w, odds, GREEN, x=x + tw + 10)
+        img = Image.new('RGB', (w, H))
+        img.paste(base, (random.randint(-amp, amp), random.randint(-amp, amp)))
+        yield img, DT
+
+
+def anim_clutch(w, text):
+    """A leg hits in the last two minutes: the game clock runs down, the buzzer goes. CLUTCH!"""
+    m = re.match(r'(\d+):(\d\d)', (text or '').strip())
+    secs = int(m.group(1)) * 60 + int(m.group(2)) if m else 47
+    secs = max(5, min(120, secs))
+    n_tick = int(1.6 * FPS)
+    for i in range(n_tick + int(1.8 * FPS)):
+        if i < n_tick:
+            left = int(secs * (1 - i / n_tick) + 0.999)
+            img, d = canvas(w)
+            clock = '%d:%02d' % (left // 60, left % 60)
+            d.rectangle((w // 2 - 34, 3, w // 2 + 34, 28), outline=(70, 70, 80), fill=(12, 10, 8))
+            col = (255, 60, 50) if left <= 10 else (255, 170, 40)
+            big_text(d, w, clock, col if (i // 3) % 2 or left > 10 else dim(col, 0.4))
+        else:
+            k = i - n_tick
+            img, d = canvas(w, (255, 255, 255) if k < 2 else (160, 20, 20) if k < 4 else (0, 0, 0))
+            if k >= 4:
+                d.rectangle((4, 3, 58, 28), outline=(70, 70, 80), fill=(12, 10, 8))
+                big_text(d, 62, '0:00', (255, 60, 50) if (k // 4) % 2 else (90, 20, 20), x=8)
+                _say(d, w, 'CLUTCH!', [GOLD, WHITE][(k // 4) % 2], 66)
+        yield img, DT
+
+
+def anim_comeback(w, text):
+    """A comeback win: the scoreboard flips from behind to ahead. text: 'TEAM|us before|them before|us after|them after'."""
+    try:
+        team, a0, b0, a1, b1 = (text or '').split('|')
+        a0, b0, a1, b1 = int(a0), int(b0), int(a1), int(b1)
+    except ValueError:
+        team, a0, b0, a1, b1 = 'JAX', 10, 24, 27, 24
+    team = R.ascii_safe(team).upper()[:4]
+    n_show, n_roll = int(0.6 * FPS), int(1.4 * FPS)
+    sp = Particles()
+    for i in range(n_show + n_roll + int(1.6 * FPS)):
+        img, d = canvas(w)
+        q = 0 if i < n_show else min(1.0, (i - n_show) / n_roll)
+        a = int(round(a0 + (a1 - a0) * ease_out(q)))
+        b = int(round(b0 + (b1 - b0) * ease_out(q)))
+        ahead = a > b
+        d.text((6, 9), team, font=R.F_BIG, fill=WHITE)
+        sc = '%d-%d' % (a, b)
+        d.text((44, (H - sum(R.caps(R.F_FLASH))) // 2 - 1), sc, font=R.F_FLASH, fill=GREEN if ahead else RED)
+        ax = 44 + R.text_w(R.F_FLASH, sc) + 6   # the arrow: down while behind, up once ahead
+        if ahead:
+            d.polygon([(ax, 20), (ax + 8, 20), (ax + 4, 12)], fill=GREEN)
+        else:
+            d.polygon([(ax, 12), (ax + 8, 12), (ax + 4, 20)], fill=RED)
+        if q >= 1:
+            k = i - n_show - n_roll
+            if k == 0:
+                sp.burst(ax + 4, 16, 30, cols=[GREEN, GOLD, WHITE])
+            _say(d, w, 'COMEBACK!', [GOLD, WHITE][(k // 4) % 2], ax + 14)
+        sp.step(d)
+        yield img, DT
+
+
+def anim_oneaway(w, text):
+    """One leg left on a parlay: a heartbeat line pulses across, ONE AWAY... and the last leg's name."""
+    leg = R.ascii_safe(text or '').upper()
+    n = int(3.0 * FPS)
+    beat = [0, 0, 0, -2, 3, -11, 9, -2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    trace = []
+    for i in range(n):
+        img, d = canvas(w)
+        trace.append(16 + beat[i % len(beat)])
+        pts = [(w - 2 * (len(trace) - k), y) for k, y in enumerate(trace) if w - 2 * (len(trace) - k) > -2]
+        trace = trace[-(w // 2 + 2):]
+        if len(pts) > 1:
+            for k in range(1, len(pts)):
+                fade = k / len(pts)
+                d.line((pts[k - 1], pts[k]), fill=dim(RED, (0.25 + 0.75 * fade) * (0.55 if i > 20 else 1)))
+        if i > 20:
+            pulse = 1.0 if (i % len(beat)) in (5, 6) else 0.65
+            for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                d.text((4 + ox, 1 + oy), 'ONE AWAY...', font=R.F_BIG, fill=(0, 0, 0))
+            d.text((4, 1), 'ONE AWAY...', font=R.F_BIG, fill=dim(GOLD, pulse))
+            if leg:   # a long leg name scrolls
+                font = R.F_SMALL
+                lw = R.text_w(font, leg)
+                lx = 4 if lw <= w - 8 else 4 - int(max(0, i - 35) * 1.5) % (lw + 40)
+                for gx in ((lx,) if lw <= w - 8 else (lx, lx + lw + 40)):
+                    for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                        d.text((gx + ox, 18 + oy), leg, font=font, fill=(0, 0, 0))
+                    d.text((gx, 18), leg, font=font, fill=WHITE)
+        yield img, DT
+
+
 ANIMS = {
     'breakaway': anim_breakaway, 'catch': anim_catch, 'dime': anim_dime, 'touchdown': anim_touchdown,
     'winner': anim_winner, 'covered': anim_covered, 'over': anim_over, 'under': anim_under, 'hit': anim_hit,
     'fieldgoal': anim_fieldgoal, 'nogood': anim_nogood, 'short': anim_short, 'injury': anim_injury, 'score': anim_score_any,
     'train': anim_score, 'crane': anim_score_crane, 'rocket': anim_score_rocket, 'bomber': anim_score_bomber, 'sleigh': anim_score_sleigh,
+    'tdpass': anim_tdpass, 'housecall': anim_housecall, 'count': anim_count, 'dual': anim_dual, 'locked': anim_locked,
+    'upset': anim_upset, 'clutch': anim_clutch, 'comeback': anim_comeback, 'oneaway': anim_oneaway,
     'sleightrain': anim_score_sleigh_train, 'tree': anim_score_tree, 'present': anim_score_present,
 }
 
