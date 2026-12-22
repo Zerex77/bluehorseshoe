@@ -31,6 +31,60 @@ LANE_LINE = (95, 60, 25)
 CONFETTI = [GOLD, BLUE, GREEN, RED, (255, 120, 200), WHITE]
 
 
+# ---------------------------------------------------------------- Christmas week
+# Christmas week 2026 only: Tue Dec 22 through Monday Night Football (ends 6 AM Eastern, Tue Dec 29).
+# It switches itself off after that. BH_THEME=xmas or BH_THEME=off forces it, for previews.
+XMAS_FROM, XMAS_TO = 1797915600, 1798542000          # 2026-12-22 05:00 UTC .. 2026-12-29 11:00 UTC
+XMAS_CONFETTI = [(230, 40, 50), (40, 190, 80), GOLD, WHITE, (230, 40, 50), (40, 190, 80)]
+XMAS_WORDS = {'WINNER!': 'NICE LIST!', 'COVERED!': 'WRAPPED!', 'BREAKAWAY!': 'SLEIGH RIDE!', 'CAUGHT IT!': 'UNWRAPPED!',
+              'DIME!': 'DELIVERED!', 'HIT!': 'HO HO HO!', 'NO GOOD': 'NAUGHTY!', 'TOUCHDOWN!': 'HO HO TD!'}
+XRED, XGREEN, XWHITE = (230, 35, 45), (35, 185, 75), (245, 245, 250)
+_NORMAL_CONFETTI = list(CONFETTI)
+
+
+def xmas():
+    import os
+    import time
+    f = os.environ.get('BH_THEME', '')
+    if f in ('xmas', 'off'):
+        return f == 'xmas'
+    return XMAS_FROM <= time.time() < XMAS_TO
+
+
+def santa_hat(d, x, top):
+    """Santa hat over a little player's head (top = the top of the helmet), drooping back."""
+    if not xmas():
+        return
+    d.polygon([(x - 4, top + 2), (x + 4, top + 2), (x - 1, top - 4), (x - 5, top - 2)], fill=XRED)
+    d.line((x - 4, top + 2, x + 4, top + 2), fill=XWHITE)
+    d.rectangle((x - 7, top - 3, x - 6, top - 2), fill=XWHITE)
+
+
+def _candy(img, box):
+    """Recolor everything drawn inside box as red and white candy-cane stripes."""
+    x0, y0, x1, y1 = [int(v) for v in box]
+    px = img.load()
+    for y in range(max(0, y0), min(img.height, y1 + 1)):
+        for x in range(max(0, x0), min(img.width, x1 + 1)):
+            if px[x, y] != (0, 0, 0) and px[x, y] == _candy.col:
+                px[x, y] = XRED if ((x + y) // 3) % 2 else XWHITE
+
+
+def _snow(frames, w):
+    """Light snow drifting down over any animation."""
+    flakes = [[random.uniform(0, w), random.uniform(0, H), random.uniform(0.15, 0.45), random.uniform(0, 6.3)] for _ in range(max(10, w // 7))]
+    for img, hold in frames:
+        img = img.copy()
+        d = ImageDraw.Draw(img)
+        for f in flakes:
+            f[1] += f[2]
+            f[0] += math.sin(f[3] + f[1] * 0.15) * 0.3
+            if f[1] > H:
+                f[0], f[1] = random.uniform(0, w), -1
+            d.point((int(f[0]), int(f[1])), fill=(205, 215, 230) if f[2] > 0.3 else (120, 128, 140))
+        yield img, hold
+
+
 # ---------------------------------------------------------------- picking
 def pick_loss(row):
     """Which animation fits a leg that just lost: JUST SHORT for a near miss, NO GOOD otherwise."""
@@ -113,9 +167,23 @@ def horseshoe(d, x, y, col=BLUE, s=1.0):
     d.arc((x, y, x + w, y + h), 0, 180, fill=col, width=max(2, int(4 * s)))
     d.line((x + 1, y, x + 1, y + h / 2), fill=col, width=max(2, int(4 * s)))
     d.line((x + w - 1, y, x + w - 1, y + h / 2), fill=col, width=max(2, int(4 * s)))
+    if xmas():   # Christmas week: a candy-cane horseshoe
+        _candy.col = col
+        _candy(d._image, (x - 2, y - 2, x + w + 2, y + h + 2))
+        return
     for k in (0.25, 0.5):  # nail holes
         d.point((x + 1, y + h * k), fill=(0, 0, 0))
         d.point((x + w - 1, y + h * k), fill=(0, 0, 0))
+
+
+def _word(text, x):
+    """Christmas week swaps the big words, keeping them centered where they were."""
+    new = XMAS_WORDS.get(text) if xmas() else None
+    if not new:
+        return text, x
+    if x is not None:
+        x -= (R.text_w(R.F_FLASH, new) - R.text_w(R.F_FLASH, text)) // 2
+    return new, x
 
 
 def big_text(d, w, text, col, x=None, y=None, font=None):
@@ -130,6 +198,7 @@ def big_text(d, w, text, col, x=None, y=None, font=None):
 
 def outline_text(d, w, text, col, edge=(0, 0, 0), x=None):
     font = R.F_FLASH
+    text, x = _word(text, x)
     tw = R.text_w(font, text)
     asc, desc = font.getmetrics()
     x = (w - tw) // 2 if x is None else x
@@ -211,6 +280,7 @@ def _runner(d, x, ground, i):
     hip = (x, ground - 10)
     d.ellipse((x - 3, ground - 26, x + 3, ground - 20), fill=GOLD)          # helmet
     d.line((x + 2, ground - 23, x + 4, ground - 23), fill=WHITE)            # facemask
+    santa_hat(d, x, ground - 26)
     d.line((x, ground - 20, x - 1, ground - 10), fill=BLUE, width=3)        # body
     football(d, x + 3, ground - 16, 0, 0.6)                                 # tucked ball
     if stride:
@@ -314,6 +384,7 @@ def _player(d, x, ground, pose, i=0, jersey=BLUE):
     """Little football player. pose: run / throw_back / throw / arms_up / catch."""
     d.ellipse((x - 3, ground - 26, x + 3, ground - 20), fill=GOLD)
     d.line((x + 2, ground - 23, x + 4, ground - 23), fill=WHITE)
+    santa_hat(d, x, ground - 26)
     d.line((x, ground - 20, x, ground - 10), fill=jersey, width=3)
     hip = (x, ground - 10)
     if pose == 'run':
@@ -401,8 +472,8 @@ def anim_winner(w, text, word='WINNER!'):
         horseshoe(d, hx, y)
         horseshoe(d, w - 26, y)
         if i == n:
-            sp.burst(hx + 9, 16, 24, cols=[GOLD, WHITE, BLUE])
-            sp.burst(w - 17, 16, 24, cols=[GOLD, WHITE, BLUE])
+            sp.burst(hx + 9, 16, 24, cols=XMAS_CONFETTI if xmas() else [GOLD, WHITE, BLUE])
+            sp.burst(w - 17, 16, 24, cols=XMAS_CONFETTI if xmas() else [GOLD, WHITE, BLUE])
         if i > n and i % 5 == 0:
             sp.burst(random.randint(30, w - 30), random.randint(3, 28), 6, speed=(0.3, 1.2), cols=[GOLD, WHITE], life=(8, 14))
         sp.step(d, gravity=0.04)
@@ -530,8 +601,12 @@ def anim_fieldgoal(w, text):
         d.line((post_x - 12, 20, post_x + 12, 20), fill=pc, width=2)
         d.line((post_x - 12, 20, post_x - 12, 0), fill=pc, width=2)
         d.line((post_x + 12, 20, post_x + 12, 0), fill=pc, width=2)
+        if xmas():
+            _candy.col = pc
+            _candy(img, (post_x - 13, 0, post_x + 13, 31))
         # holder kneeling
         d.ellipse((hold_x + 3, 16, hold_x + 9, 22), fill=GOLD)
+        santa_hat(d, hold_x + 6, 16)
         d.line((hold_x + 6, 22, hold_x + 6, 27), fill=BLUE, width=3)
         d.line((hold_x + 6, 27, hold_x + 11, 30), fill=WHITE, width=2)
         if i < approach:  # kicker's run-up and swing
@@ -594,6 +669,7 @@ def _ref(d, x, ground, arms):
     d.ellipse((x - 3, ground - 26, x + 3, ground - 20), fill=(225, 190, 150))   # face
     d.rectangle((x - 3, ground - 27, x + 3, ground - 25), fill=WHITE)           # cap
     d.line((x + 3, ground - 25, x + 5, ground - 25), fill=WHITE)                # bill
+    santa_hat(d, x, ground - 27)
     for k in range(5):                                                          # striped shirt
         d.line((x - 2, ground - 19 + k * 2, x + 2, ground - 19 + k * 2), fill=WHITE if k % 2 == 0 else STRIPE, width=1)
         d.line((x - 2, ground - 18 + k * 2, x + 2, ground - 18 + k * 2), fill=STRIPE if k % 2 == 0 else WHITE, width=1)
@@ -1251,7 +1327,41 @@ def _bomber(d, cx, cy, k):
         d.point((cx - 6, cy + 11), fill=(40, 255, 80))
 
 
-def anim_score_bomber(w, text):
+def _sleigh(d, cx, cy, k):
+    """Santa's sleigh flying right, pulled by two reindeer (the front one with a red nose)."""
+    BROWN, ANT = (140, 85, 40), (200, 170, 120)
+    gallop = (k // 4) % 2
+    for n, rx in enumerate((cx + 14, cx + 25)):          # reindeer
+        d.ellipse((rx - 4, cy - 2, rx + 3, cy + 2), fill=BROWN)
+        d.line((rx + 2, cy - 1, rx + 4, cy - 4), fill=BROWN, width=2)       # neck
+        d.rectangle((rx + 4, cy - 5, rx + 6, cy - 3), fill=BROWN)           # head
+        d.line((rx + 4, cy - 6, rx + 3, cy - 8), fill=ANT)                  # antlers
+        d.line((rx + 5, cy - 6, rx + 7, cy - 8), fill=ANT)
+        for lx in (rx - 3, rx + 2):                                         # legs, galloping
+            d.line((lx, cy + 2, lx + (2 if gallop else -2), cy + 4), fill=BROWN)
+        if n == 1:
+            d.point((rx + 7, cy - 4), fill=(255, 40, 40) if (k // 6) % 3 else (255, 150, 150))
+    d.line((cx + 2, cy, cx + 10, cy), fill=GOLD)                             # reins
+    d.line((cx + 17, cy - 1, cx + 21, cy - 1), fill=GOLD)
+    d.polygon([(cx - 12, cy - 3), (cx + 1, cy - 3), (cx + 2, cy + 3), (cx - 10, cy + 3)], fill=(200, 25, 35))   # sleigh
+    d.line((cx - 13, cy + 5, cx + 3, cy + 5), fill=GOLD)                    # runner, curled at the front
+    d.point((cx + 4, cy + 4), fill=GOLD)
+    d.point((cx + 4, cy + 3), fill=GOLD)
+    d.ellipse((cx - 12, cy - 8, cx - 6, cy - 2), fill=(150, 100, 50))       # sack of presents
+    d.rectangle((cx - 5, cy - 7, cx - 1, cy - 3), fill=XRED)                # Santa
+    d.rectangle((cx - 4, cy - 10, cx - 1, cy - 8), fill=(240, 200, 170))
+    d.line((cx - 4, cy - 7, cx - 1, cy - 7), fill=XWHITE)                   # beard
+    d.line((cx - 5, cy - 11, cx - 1, cy - 11), fill=XRED)                   # hat
+    d.point((cx - 6, cy - 11), fill=XWHITE)
+
+
+def anim_score_sleigh(w, text):
+    """Christmas week's version of the bomber: Santa's sleigh drops a present, it bursts open in
+    sparkles and the score glows out of it."""
+    return anim_score_bomber(w, text, sleigh=True)
+
+
+def anim_score_bomber(w, text, sleigh=False):
     """A game on a ticket scored: a stealth bomber glides over the night sky, drops one, a big blast
     lights up the sky and the play and the score are left glowing in the smoke.
     text: 'GAMEID|side|PLAY|away score|home score'."""
@@ -1293,18 +1403,42 @@ def anim_score_bomber(w, text):
             q = (i - t_drop) / n_fall
             bx = int(drop_x + drift * q)
             by = int(12 + 17 * q * q)
-            d.rectangle((bx - 1, by - 2, bx + 1, by + 2), fill=(90, 95, 105))
-            d.line((bx - 2, by - 3, bx + 2, by - 3), fill=(130, 135, 145))
+            if sleigh:   # a present instead
+                d.rectangle((bx - 2, by - 2, bx + 2, by + 2), fill=XGREEN)
+                d.line((bx, by - 2, bx, by + 2), fill=XRED)
+                d.line((bx - 2, by, bx + 2, by), fill=XRED)
+                d.point((bx - 1, by - 3), fill=XRED)
+                d.point((bx + 1, by - 3), fill=XRED)
+            else:
+                d.rectangle((bx - 1, by - 2, bx + 1, by + 2), fill=(90, 95, 105))
+                d.line((bx - 2, by - 3, bx + 2, by - 3), fill=(130, 135, 145))
+        if sleigh and j == 0:   # the present bursts open: sparkles, no fire
+            for _ in range(90):
+                a = random.uniform(math.pi, 2 * math.pi)
+                v = random.uniform(1.0, 4.5)
+                fire.p.append([drop_x + drift, 29, math.cos(a) * v, math.sin(a) * v, random.choice([XRED, XGREEN, GOLD, XWHITE, XWHITE]), random.randint(14, 30)])
+        elif sleigh and 0 <= j < 3:
+            img, d = canvas(w, (60, 70, 90) if j == 0 else (20, 26, 40) if j == 1 else (6, 8, 20))
+            d.line((0, 31, w, 31), fill=(200, 205, 215))
+        if sleigh and 0 <= j < n_boom:
+            q = j / n_boom
+            r = int(2 + 12 * ease_out(q))
+            cx_, cy_ = drop_x + drift, 31 - r // 2
+            for a in range(0, 360, 45):   # a star of light
+                rr = r if a % 90 == 0 else r * 0.6
+                d.line((cx_, cy_, cx_ + math.cos(math.radians(a)) * rr, cy_ - abs(math.sin(math.radians(a))) * rr * 0.8), fill=dim(GOLD, 1 - 0.7 * q))
         # the blast
-        if j == 0:
+        if sleigh:
+            pass
+        elif j == 0:
             for _ in range(70):
                 a = random.uniform(math.pi, 2 * math.pi)
                 v = random.uniform(1.0, 4.0)
                 fire.p.append([drop_x + drift, 29, math.cos(a) * v, math.sin(a) * v, random.choice([(255, 240, 180), (255, 180, 40), (255, 110, 20), (220, 50, 20)]), random.randint(10, 24)])
-        if 0 <= j < 3:                                    # the flash lights up the whole sky
+        if not sleigh and 0 <= j < 3:                     # the flash lights up the whole sky
             img, d = canvas(w, (255, 230, 170) if j == 0 else (120, 70, 30) if j == 1 else (40, 20, 12))
             d.line((0, 31, w, 31), fill=(90, 60, 40))
-        if 0 <= j < n_boom:
+        if not sleigh and 0 <= j < n_boom:
             q = j / n_boom
             r = int(3 + 13 * ease_out(q))
             cx_, cy_ = drop_x + drift, 31 - r // 2
@@ -1325,11 +1459,16 @@ def anim_score_bomber(w, text):
             d = ImageDraw.Draw(img)
             d.fontmode = '1'
             if n_boom <= j < n_boom + n_hold and i % 4 == 0:
-                embers.p.append([random.uniform(sx, sx + sw), sy + sh, random.uniform(-0.2, 0.2), -random.uniform(0.3, 0.8), random.choice([(255, 170, 40), (255, 110, 20), GOLD]), random.randint(10, 22)])
+                embers.p.append([random.uniform(sx, sx + sw), sy + sh, random.uniform(-0.2, 0.2), -random.uniform(0.3, 0.8), random.choice([XRED, XGREEN, GOLD] if sleigh else [(255, 170, 40), (255, 110, 20), GOLD]), random.randint(10, 22)])
         # the bomber glides over, drawn above everything
         bxp = int(-30 + speed * i)
         if -30 < bxp < w + 30:
-            _bomber(d, bxp, 12, i)
+            if sleigh:
+                _sleigh(d, bxp - 16, 13, i)
+                if i % 2 == 0:   # a trail of sparkles behind the sleigh
+                    embers.p.append([bxp - 30, 15 + random.uniform(-2, 2), -0.4, 0.05, random.choice([GOLD, XWHITE]), random.randint(8, 16)])
+            else:
+                _bomber(d, bxp, 12, i)
         fire.step(d, gravity=0.12, drag=0.95)
         smoke.step(d, gravity=-0.02, drag=0.96)
         embers.step(d, gravity=-0.01, drag=0.98)
@@ -1341,6 +1480,8 @@ _score_turn = [0]
 def anim_score_any(w, text):
     """Scoring plays take turns, newest first: bomber, rocket, train, crane, then the bomber again..."""
     order = (anim_score_bomber, anim_score_rocket, anim_score, anim_score_crane)
+    if xmas():   # the sleigh every other score
+        order = (anim_score_sleigh, anim_score_rocket, anim_score_sleigh, anim_score, anim_score_sleigh, anim_score_crane)
     fn = order[_score_turn[0] % len(order)]
     _score_turn[0] += 1
     return fn(w, text)
@@ -1349,13 +1490,19 @@ ANIMS = {
     'breakaway': anim_breakaway, 'catch': anim_catch, 'dime': anim_dime, 'touchdown': anim_touchdown,
     'winner': anim_winner, 'covered': anim_covered, 'over': anim_over, 'under': anim_under, 'hit': anim_hit,
     'fieldgoal': anim_fieldgoal, 'nogood': anim_nogood, 'short': anim_short, 'injury': anim_injury, 'score': anim_score_any,
-    'train': anim_score, 'crane': anim_score_crane, 'rocket': anim_score_rocket, 'bomber': anim_score_bomber,
+    'train': anim_score, 'crane': anim_score_crane, 'rocket': anim_score_rocket, 'bomber': anim_score_bomber, 'sleigh': anim_score_sleigh,
 }
 
 
 def play(name, width, text=''):
     name, _, arg = (name or '').partition(':')   # e.g. 'short:64:69.5'
+    if xmas() and name == 'bomber':
+        name = 'sleigh'
     fn = ANIMS.get(name)
     if not fn:
         return iter(())
+    if xmas():
+        CONFETTI[:] = XMAS_CONFETTI
+        return _snow(fn(width, arg or text), width)
+    CONFETTI[:] = _NORMAL_CONFETTI
     return fn(width, arg or text)
