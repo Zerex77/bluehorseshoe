@@ -38,7 +38,7 @@ XMAS_FROM, XMAS_TO = 1797915600, 1798542000          # 2026-12-22 05:00 UTC .. 2
 XMAS_CONFETTI = [(230, 40, 50), (40, 190, 80), GOLD, WHITE, (230, 40, 50), (40, 190, 80)]
 XMAS_WORDS = {'WINNER!': 'NICE LIST!', 'COVERED!': 'WRAPPED!', 'BREAKAWAY!': 'SLEIGH RIDE!', 'CAUGHT IT!': 'UNWRAPPED!',
               'DIME!': 'DELIVERED!', 'HIT!': 'HO HO HO!', 'NO GOOD': 'NAUGHTY!', 'TOUCHDOWN!': 'HO HO TD!',
-              'TD PASS!': 'GIFT TD!', 'HOUSE CALL!': 'CHIMNEY CALL!', 'DUAL THREAT!': 'DOUBLE GIFT!', 'LOCKED DOWN!': 'FROZEN!',
+              'TD PASS!': 'GIFT TD!', 'HOUSE CALL!': 'SLED RUN!', 'DUAL THREAT!': 'DOUBLE GIFT!', 'LOCKED DOWN!': 'FROZEN!',
               'UPSET!': 'SNOWED IN!', 'COMEBACK!': 'MIRACLE!', 'CLUTCH!': 'JINGLE BELL!'}
 XRED, XGREEN, XWHITE = (230, 35, 45), (35, 185, 75), (245, 245, 250)
 _NORMAL_CONFETTI = list(CONFETTI)
@@ -2032,6 +2032,439 @@ def anim_oneaway(w, text):
         yield img, DT
 
 
+# ---------------------------------------------------------------- Christmas week versions of the new leg animations
+NIGHT = (3, 6, 18)
+SNOWG = (205, 215, 230)
+BROWN = (140, 85, 40)
+
+
+def _night(w):
+    img, d = canvas(w, NIGHT)
+    return img, d
+
+
+def _roof(d, x0, x1, top, col=(90, 40, 35)):
+    """A snowy rooftop from x0 to x1, eaves at y=31, ridge at top."""
+    mid = (x0 + x1) // 2
+    d.polygon([(x0, 31), (mid, top), (x1, 31)], fill=col)
+    d.line((x0, 31, mid, top), fill=SNOWG)
+    d.line((mid, top, x1, 31), fill=SNOWG)
+
+
+def _chimney(d, x, top):
+    d.rectangle((x, top, x + 9, 31), fill=(150, 60, 45))
+    for y in range(top + 3, 31, 4):
+        d.line((x, y, x + 9, y), fill=(110, 40, 30))
+    d.rectangle((x - 1, top - 2, x + 10, top), fill=SNOWG)
+
+
+def _santa(d, x, ground, arms=0.0):
+    """Santa standing, about 14px tall. arms 0..1 raises the right arm (throwing / waving)."""
+    d.rectangle((x - 3, ground - 9, x + 3, ground - 2), fill=XRED)
+    d.line((x - 3, ground - 5, x + 3, ground - 5), fill=(20, 20, 20))
+    d.point((x, ground - 5), fill=GOLD)
+    d.line((x - 2, ground - 1, x - 2, ground), fill=(20, 20, 20))
+    d.line((x + 2, ground - 1, x + 2, ground), fill=(20, 20, 20))
+    d.rectangle((x - 2, ground - 13, x + 2, ground - 10), fill=(240, 200, 170))
+    d.line((x - 2, ground - 10, x + 2, ground - 10), fill=XWHITE)
+    d.line((x - 2, ground - 14, x + 2, ground - 14), fill=XRED)
+    d.point((x - 3, ground - 15), fill=XWHITE)
+    d.line((x - 3, ground - 8, x - 5, ground - 4), fill=XRED, width=2)
+    ay = ground - 8 - int(6 * arms)
+    d.line((x + 3, ground - 8, x + 6, ay), fill=XRED, width=2)
+    d.point((x + 6, ay - 1), fill=XWHITE)
+
+
+def _xword(d, w, word, col, x):
+    _say(d, w, word, col, x)
+
+
+def x_tdpass(w, text):
+    """Throws a TD, Christmas: Santa on one rooftop lobs a present over the street and it drops
+    straight down a chimney. Sparkles puff out the top."""
+    sx, cx = 18, w - 34
+    n_wind, n_fly, n_drop = int(0.5 * FPS), int(1.1 * FPS), int(0.3 * FPS)
+    sp = Particles()
+    for i in range(n_wind + n_fly + n_drop + int(1.5 * FPS)):
+        img, d = _night(w)
+        _roof(d, -6, 48, 20)
+        _roof(d, cx - 26, w + 6, 16, (60, 50, 90))
+        _chimney(d, cx, 12)
+        for k, wx in enumerate(range(8, w, 23)):   # a string of lights along the bottom
+            d.point((wx, 30), fill=(XRED, XGREEN, GOLD)[(k + i // 8) % 3])
+        _santa(d, sx, 22 if sx < 40 else 31, 1.0 if n_wind - 4 <= i < n_wind + 4 else 0.3)
+        if i < n_wind:
+            _gift(d, sx + 3, 10, XGREEN, XRED)
+        elif i < n_wind + n_fly:
+            t = (i - n_wind) / n_fly
+            gx = sx + 4 + (cx + 4 - sx - 4) * t
+            gy = 10 - 14 * math.sin(math.pi * t) + 2 * t
+            _gift(d, gx - 5, gy, XGREEN, XRED)
+        elif i < n_wind + n_fly + n_drop:
+            q = (i - n_wind - n_fly) / n_drop
+            _gift(d, cx - 1, 2 + 12 * q, XGREEN, XRED)
+            _chimney(d, cx, 12)
+        else:
+            k = i - n_wind - n_fly - n_drop
+            if k == 0:
+                sp.burst(cx + 4, 10, 40, speed=(0.8, 2.8), cols=XMAS_CONFETTI + [XWHITE], up=1.5)
+            if k % 9 == 0:
+                sp.burst(cx + 4, 9, 6, speed=(0.2, 0.7), cols=[GOLD, XWHITE], up=0.8, life=(10, 18))
+            _xword(d, cx - 30, 'GIFT TD!', [GOLD, XWHITE][(k // 4) % 2], 54)
+        sp.step(d, gravity=0.06)
+        yield img, DT
+
+
+def x_housecall(w, text):
+    """Longest rush / catch, Christmas: a sledder rockets down a snowy hill, kicking up powder,
+    while the yard counter climbs. SLED RUN!"""
+    try:
+        yards = max(10, min(99, int(float(re.sub(r'[^\d.]', '', text or '') or 60))))
+    except ValueError:
+        yards = 60
+    n = int(2.2 * FPS)
+    spray = Particles()
+    trees = [(k * 37 + 11) for k in range(w // 37 + 3)]
+    for i in range(n):
+        t = i / n
+        img, d = _night(w)
+        off = i * 6
+        for k, tx0 in enumerate(trees):   # pines whizzing by on the hill
+            tx = (tx0 - off) % (w + 40) - 20
+            ty = 22 - tx * 0.06
+            d.polygon([(tx - 4, ty + 6), (tx + 4, ty + 6), (tx, ty - 4)], fill=(20, 90, 45))
+        d.polygon([(0, 22), (w, 30), (w, 31), (0, 31)], fill=SNOWG)   # the slope
+        x = 18 + 40 * ease_out(min(1, t * 1.4))
+        y = 22 + (x / w) * 8
+        # sled + rider
+        d.line((x - 7, y - 1, x + 5, y - 1), fill=XRED, width=2)
+        d.line((x - 8, y + 1, x + 6, y + 1), fill=GOLD)
+        d.point((x + 7, y), fill=GOLD)
+        d.rectangle((x - 3, y - 7, x + 1, y - 2), fill=XGREEN)
+        d.rectangle((x - 2, y - 10, x + 1, y - 8), fill=(240, 200, 170))
+        d.line((x - 3, y - 11, x + 1, y - 11), fill=XRED)
+        d.line((x - 1, y - 12, x - 4, y - 13), fill=XRED)
+        d.point((x - 5, y - 13), fill=XWHITE)
+        for s in range(2):   # scarf flapping
+            d.point((x - 5 - s, y - 7 + (i // 2 + s) % 2), fill=XRED)
+        if i % 1 == 0:
+            spray.p.append([x - 8, y, -random.uniform(1.5, 3.5), -random.uniform(0.3, 1.2), random.choice([XWHITE, SNOWG]), 14])
+        spray.step(d, gravity=0.06)
+        yd = int(yards * ease_out(t))
+        lab = '%d YDS' % yd
+        _xword(d, w, lab, GOLD if yd < yards else XWHITE, w - R.text_w(R.F_FLASH, lab) - 8)
+        yield img, DT
+    for k in range(int(1.3 * FPS)):
+        img, d = _night(w)
+        d.polygon([(0, 22), (w, 30), (w, 31), (0, 31)], fill=SNOWG)
+        _xword(d, w, 'SLED RUN!', [GOLD, XWHITE, XRED][(k // 4) % 3], (w - R.text_w(R.F_FLASH, 'SLED RUN!')) // 2)
+        yield img, DT
+
+
+def x_count(w, text):
+    """Counts, Christmas: one present per catch lands under a lit tree and the pile grows."""
+    n_s, _, word = (text or '').partition('|')
+    try:
+        n = max(1, min(15, int(n_s)))
+    except ValueError:
+        n = 6
+    word = (word or 'CATCHES').upper()
+    each = int(0.22 * FPS)
+    spots = []
+    for row, cnt in enumerate((4, 3, 2)):
+        for c in range(cnt):
+            spots.append((30 + row * 6 + c * 12, 31 - row * 7))
+    spots += [(78, 31), (78, 24), (90, 31), (6, 31), (90, 24), (84, 17)][:max(0, 15 - len(spots))]
+    sp = Particles()
+    for i in range(n * each + int(1.6 * FPS)):
+        img, d = _night(w)
+        _tree(d, 2, len(TREE_LIGHTS), True, i)
+        landed = min(n, i // each)
+        for k in range(landed):
+            gx, gy = spots[k]
+            _gift(d, gx - 5, gy, (XRED, XGREEN, GOLD, (80, 150, 255))[k % 4], XWHITE if k % 4 != 1 else XRED)
+        if landed < n:
+            q = (i % each) / each
+            gx, gy = spots[landed]
+            _gift(d, gx - 5, -8 + (gy + 8) * q * q, (XRED, XGREEN, GOLD, (80, 150, 255))[landed % 4], XWHITE)
+            if i % each == each - 1:
+                sp.burst(gx, gy - 4, 8, speed=(0.5, 1.5), cols=[GOLD, XWHITE], life=(6, 12))
+        sp.step(d)
+        _xword(d, w, '%d %s' % (landed, word), XWHITE if landed < n else [GOLD, XWHITE][(i // 5) % 2], 104)
+        yield img, DT
+
+
+def _stocking(d, x, top, col, fill_k):
+    """A stocking hanging from the mantel, 12px wide. fill_k 0..1 how full (gifts poking out)."""
+    d.rectangle((x, top, x + 8, top + 3), fill=XWHITE)              # cuff
+    d.rectangle((x + 1, top + 4, x + 7, top + 13), fill=col)
+    d.rectangle((x + 1, top + 11, x + 12, top + 16), fill=col)       # foot
+    if fill_k > 0.3:
+        d.line((x + 2, top - 1, x + 2, top - 5), fill=XRED)          # candy cane
+        d.point((x + 3, top - 6), fill=XWHITE)
+        d.point((x + 4, top - 5), fill=XRED)
+    if fill_k > 0.7:
+        d.rectangle((x + 5, top - 4, x + 8, top - 1), fill=GOLD)     # a little gift
+
+
+def x_dual(w, text):
+    """Rush + rec yards, Christmas: two stockings hang on the mantel and both fill up.
+    DOUBLE GIFT!"""
+    n = int(1.8 * FPS)
+    sp = Particles()
+    s1, s2 = 26, 66
+    for i in range(n + int(1.4 * FPS)):
+        img, d = _night(w)
+        d.rectangle((0, 8, 92, 31), fill=(110, 45, 35))                # fireplace wall
+        for y in range(10, 31, 4):
+            d.line((0, y, 92, y), fill=(85, 32, 25))
+        d.rectangle((34, 16, 62, 31), fill=(10, 6, 4))                 # firebox
+        for f in range(6):
+            fx = 38 + f * 4
+            fh = 4 + int(5 * abs(math.sin(i * 0.4 + f)))
+            d.line((fx, 30, fx, 30 - fh), fill=(255, 140 + 15 * f, 30))
+        d.rectangle((0, 7, 92, 9), fill=(70, 40, 25))                  # mantel
+        t = min(1.0, i / n)
+        for k, (sx_, col) in enumerate(((s1, XRED), (s2, XGREEN))):
+            q = max(0.0, min(1.0, t * 2 - k * 0.6))
+            _stocking(d, sx_, 10, col, q)
+            if 0 < q < 1 and i % 5 == 0:   # something drops in
+                sp.burst(sx_ + 4, 9, 6, speed=(0.3, 1.2), cols=[GOLD, XWHITE], life=(6, 12))
+        sp.step(d, gravity=0.05)
+        if i >= n:
+            _xword(d, w, 'DOUBLE GIFT!', [GOLD, XWHITE][((i - n) // 4) % 2], 96)
+        yield img, DT
+
+
+def _snowman(d, x, ground, hat=True):
+    d.ellipse((x - 5, ground - 10, x + 5, ground), fill=SNOWG)
+    d.ellipse((x - 4, ground - 17, x + 4, ground - 9), fill=XWHITE)
+    d.ellipse((x - 3, ground - 23, x + 3, ground - 16), fill=XWHITE)
+    d.point((x - 1, ground - 20), fill=(20, 20, 20))
+    d.point((x + 1, ground - 20), fill=(20, 20, 20))
+    d.line((x + 1, ground - 19, x + 4, ground - 19), fill=(255, 140, 30))
+    d.line((x - 4, ground - 16, x + 4, ground - 16), fill=XRED)
+    if hat:
+        d.rectangle((x - 3, ground - 27, x + 2, ground - 23), fill=(20, 20, 25))
+        d.line((x - 4, ground - 23, x + 3, ground - 23), fill=(20, 20, 25))
+
+
+def x_locked(w, text):
+    """Under prop held, Christmas: the runner hits a wall of snowmen and freezes solid in an ice block.
+    FROZEN!"""
+    wall = w - 48
+    n_run, n_freeze = int(0.8 * FPS), int(0.6 * FPS)
+    sp = Particles()
+    for i in range(n_run + n_freeze + int(1.4 * FPS)):
+        img, d = _night(w)
+        d.rectangle((0, 30, w, 31), fill=SNOWG)
+        for k in range(4):
+            _snowman(d, wall + 4 + k * 11, 30, hat=k % 2 == 0)
+        if i < n_run:
+            _runner(d, 10 + (wall - 18) * ease_out(i / n_run), 29, i)
+        else:
+            k = i - n_run
+            x = wall - 10
+            if k == 0:
+                sp.burst(wall - 2, 16, 30, cols=[XWHITE, SNOWG, (160, 210, 255)])
+            _runner(d, x, 29, 0)
+            ice = min(1.0, k / n_freeze)
+            top = int(30 - 28 * ice)
+            for y in range(top, 31):   # ice climbs up over him
+                for xx in range(x - 8, x + 9):
+                    if (xx + y) % 2 == 0:
+                        d.point((xx, y), fill=(150, 200, 255))
+            d.rectangle((x - 9, top - 1, x + 9, 30), outline=(200, 235, 255))
+            if ice >= 1 and k % 5 == 0:
+                sp.burst(x + random.randint(-8, 8), random.randint(4, 28), 2, speed=(0.1, 0.4), cols=[XWHITE], life=(6, 10))
+            if k >= n_freeze:
+                _xword(d, x - 12, 'FROZEN!', [(150, 210, 255), XWHITE][(k // 5) % 2], 6)
+        sp.step(d, gravity=0.06)
+        yield img, DT
+
+
+def x_upset(w, text):
+    """Underdog moneyline, Christmas: a snow globe gets shaken hard, snow whirls inside it.
+    SNOWED IN! with the odds."""
+    odds = (text or '').strip()[:6]
+    n = int(2.6 * FPS)
+    gx, gy, r = 20, 14, 13
+    flakes = [[random.uniform(-r + 2, r - 2), random.uniform(-r + 2, r - 2), 0.0, 0.0] for _ in range(30)]
+    for i in range(n):
+        img, d = _night(w)
+        shake = int(4 * math.sin(i * 1.3)) if i < 40 else 0
+        cx = gx + shake
+        d.ellipse((cx - r, gy - r, cx + r, gy + r), fill=(18, 30, 60), outline=(170, 200, 235))
+        d.rectangle((cx - 4, gy + 3, cx + 4, gy + 9), fill=(120, 60, 40))      # tiny house inside
+        d.polygon([(cx - 6, gy + 3), (cx + 6, gy + 3), (cx, gy - 3)], fill=XRED)
+        d.point((cx, gy + 6), fill=GOLD)
+        d.polygon([(cx - 11, 31), (cx + 11, 31), (cx + 9, gy + r - 1), (cx - 9, gy + r - 1)], fill=(110, 70, 40))  # base
+        for f in flakes:   # snow whirls while it's shaken, then settles
+            if i < 40:
+                f[2] += random.uniform(-0.6, 0.6) + shake * 0.05
+                f[3] += random.uniform(-0.6, 0.4)
+            else:
+                f[3] += 0.03
+            f[2] *= 0.9
+            f[3] *= 0.92
+            f[0] += f[2]
+            f[1] += f[3]
+            if f[0] ** 2 + f[1] ** 2 > (r - 2) ** 2:
+                k = (r - 2) / math.hypot(f[0], f[1])
+                f[0] *= k
+                f[1] *= k
+                f[2] = -f[2] * 0.5
+                f[3] = -f[3] * 0.5
+            d.point((cx + f[0], gy + f[1]), fill=XWHITE)
+        word = XMAS_WORDS['UPSET!']
+        tw = R.text_w(R.F_FLASH, word)
+        _xword(d, w, word, [XRED, GOLD, XWHITE][(i // 4) % 3], 44)
+        if odds:
+            _xword(d, w, odds, XGREEN, 44 + tw + 8)
+        yield img, DT
+
+
+def _bell(d, x, y, swing):
+    """A gold bell hanging from (x, y), swinging by swing pixels."""
+    bx = x + swing
+    d.line((x, y, bx, y + 3), fill=XRED)
+    d.polygon([(bx - 2, y + 3), (bx + 2, y + 3), (bx + 5, y + 11), (bx - 5, y + 11)], fill=GOLD)
+    d.ellipse((bx - 1, y + 10, bx + 1, y + 13), fill=(200, 150, 30))
+
+
+def x_clutch(w, text):
+    """Hit in the last two minutes, Christmas: the clock counts down inside a wreath, then the
+    bells ring. JINGLE BELL!"""
+    m = re.match(r'(\d+):(\d\d)', (text or '').strip())
+    secs = int(m.group(1)) * 60 + int(m.group(2)) if m else 47
+    secs = max(5, min(120, secs))
+    n_tick = int(1.6 * FPS)
+    sp = Particles()
+
+    def wreath(d, cx):
+        for a in range(0, 360, 20):
+            px = cx + 37 * math.cos(math.radians(a))
+            py = 15 + 13 * math.sin(math.radians(a))
+            d.ellipse((px - 3, py - 3, px + 3, py + 3), fill=(25, 120, 55))
+            if a % 60 == 0:
+                d.point((px, py), fill=XRED)
+        d.polygon([(cx - 5, 27), (cx + 5, 27), (cx, 31)], fill=XRED)   # bow
+        d.line((cx - 6, 25, cx + 6, 29), fill=XRED)
+        d.line((cx + 6, 25, cx - 6, 29), fill=XRED)
+
+    for i in range(n_tick + int(1.8 * FPS)):
+        img, d = _night(w)
+        if i < n_tick:
+            left = int(secs * (1 - i / n_tick) + 0.999)
+            wreath(d, w // 2)
+            col = (255, 60, 50) if left <= 10 else GOLD
+            big_text(d, w, '%d:%02d' % (left // 60, left % 60), col if (i // 3) % 2 or left > 10 else dim(col, 0.4))
+        else:
+            k = i - n_tick
+            if k < 2:
+                img, d = canvas(w, (255, 240, 200))
+            sw = int(5 * math.sin(k * 0.5)) if k < 40 else 0
+            _bell(d, 12, 2, sw)
+            _bell(d, 26, 2, -sw)
+            if k % 8 == 0:
+                sp.burst(18, 14, 10, speed=(0.6, 1.8), cols=[GOLD, XWHITE], life=(8, 14))
+            _xword(d, w, 'CLUTCH!', [GOLD, XWHITE, XRED][(k // 4) % 3], 44)
+        sp.step(d, gravity=0.03)
+        yield img, DT
+
+
+def x_comeback(w, text):
+    """Comeback win, Christmas: the score rolls from behind to ahead and a shooting star streaks over
+    as it flips. MIRACLE!"""
+    try:
+        team, a0, b0, a1, b1 = (text or '').split('|')
+        a0, b0, a1, b1 = int(a0), int(b0), int(a1), int(b1)
+    except ValueError:
+        team, a0, b0, a1, b1 = 'JAX', 10, 24, 27, 24
+    team = R.ascii_safe(team).upper()[:4]
+    n_show, n_roll = int(0.6 * FPS), int(1.4 * FPS)
+    sp = Particles()
+    star_x = None
+    for i in range(n_show + n_roll + int(1.8 * FPS)):
+        img, d = _night(w)
+        q = 0 if i < n_show else min(1.0, (i - n_show) / n_roll)
+        a = int(round(a0 + (a1 - a0) * ease_out(q)))
+        b = int(round(b0 + (b1 - b0) * ease_out(q)))
+        ahead = a > b
+        if ahead and star_x is None:
+            star_x = -10
+        if star_x is not None and star_x < w + 20:   # the shooting star
+            star_x += 9
+            sy = 2 + star_x * 0.05
+            for k in range(14):
+                d.point((star_x - k * 2, sy - k * 0.1), fill=dim(GOLD, 1 - k / 14))
+            d.line((star_x - 1, sy, star_x + 1, sy), fill=XWHITE)
+            d.line((star_x, sy - 1, star_x, sy + 1), fill=XWHITE)
+            if random.random() < 0.5:
+                sp.p.append([star_x - 4, sy, -0.5, 0.3, GOLD, 12])
+        d.text((6, 9), team, font=R.F_BIG, fill=XWHITE)
+        sc = '%d-%d' % (a, b)
+        x0 = 44
+        d.text((x0, (H - sum(R.caps(R.F_FLASH))) // 2 - 1), sc, font=R.F_FLASH, fill=XGREEN if ahead else XRED)
+        ax = x0 + R.text_w(R.F_FLASH, sc) + 6
+        if ahead:
+            d.polygon([(ax, 20), (ax + 8, 20), (ax + 4, 12)], fill=XGREEN)
+        else:
+            d.polygon([(ax, 12), (ax + 8, 12), (ax + 4, 20)], fill=XRED)
+        if q >= 1:
+            k = i - n_show - n_roll
+            if k == 0:
+                sp.burst(ax + 4, 16, 30, cols=XMAS_CONFETTI)
+            _xword(d, w, 'COMEBACK!', [GOLD, XWHITE][(k // 4) % 2], ax + 14)
+        sp.step(d, gravity=0.04)
+        yield img, DT
+
+
+def x_oneaway(w, text):
+    """One leg left, Christmas: a row of opened boxes and one present still wrapped, glowing with
+    each heartbeat. ONE GIFT LEFT... and the last leg's name."""
+    leg = R.ascii_safe(text or '').upper()
+    n = int(3.2 * FPS)
+    beat = [0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for i in range(n):
+        img, d = _night(w)
+        for k in range(4):   # opened boxes, lids off to the side
+            bx = 3 + k * 13
+            d.rectangle((bx, 24, bx + 10, 30), outline=dim((XRED, XGREEN, GOLD, (80, 150, 255))[k], 0.5))
+            d.line((bx + 1, 31, bx + 9, 31), fill=dim(SNOWG, 0.4))
+        glow = beat[i % len(beat)]
+        gx = 56
+        if glow:
+            for rr in (9, 7):
+                d.ellipse((gx - rr + 5, 22 - rr, gx + rr + 5, 22 + rr), outline=dim(GOLD, 0.5 if rr == 9 else 0.8))
+        d.rectangle((gx, 18, gx + 11, 30), fill=XRED)
+        d.line((gx + 5, 18, gx + 5, 30), fill=GOLD)
+        d.line((gx, 23, gx + 11, 23), fill=GOLD)
+        d.ellipse((gx + 1, 14, gx + 5, 18), outline=GOLD)
+        d.ellipse((gx + 6, 14, gx + 10, 18), outline=GOLD)
+        tx = 74
+        f = R.F_BIG
+        msg = 'LAST GIFT...'
+        f = R.smaller(f, msg, w - tx - 2)
+        d.text((tx, 1), msg, font=f, fill=GOLD if glow else dim(GOLD, 0.75))
+        if leg:
+            fs = R.F_SMALL
+            lw = R.text_w(fs, leg)
+            room = w - tx - 2
+            lx = tx if lw <= room else tx - int(max(0, i - 30) * 1.2) % (lw + 30)
+            band = Image.new('RGB', (room, 13), NIGHT)
+            bd = ImageDraw.Draw(band)
+            bd.fontmode = '1'
+            for gx2 in ((lx - tx,) if lw <= room else (lx - tx, lx - tx + lw + 30)):
+                bd.text((gx2, 0), leg, font=fs, fill=XWHITE)
+            img.paste(band, (tx, 18))
+        yield img, DT
+
+
+XMAS_LEGS = {'tdpass': x_tdpass, 'housecall': x_housecall, 'count': x_count, 'dual': x_dual, 'locked': x_locked,
+             'upset': x_upset, 'clutch': x_clutch, 'comeback': x_comeback, 'oneaway': x_oneaway}
+
+
 ANIMS = {
     'breakaway': anim_breakaway, 'catch': anim_catch, 'dime': anim_dime, 'touchdown': anim_touchdown,
     'winner': anim_winner, 'covered': anim_covered, 'over': anim_over, 'under': anim_under, 'hit': anim_hit,
@@ -2048,6 +2481,8 @@ def play(name, width, text=''):
     if xmas():   # Christmas week: every score animation has a holiday version
         name = {'bomber': 'sleigh', 'train': 'sleightrain', 'rocket': 'tree', 'crane': 'present'}.get(name, name)
     fn = ANIMS.get(name)
+    if xmas() and name in XMAS_LEGS:   # these have their own Christmas scenes this week
+        fn = XMAS_LEGS[name]
     if not fn:
         return iter(())
     if xmas():
