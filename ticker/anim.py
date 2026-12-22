@@ -809,13 +809,64 @@ def _engine(img, d, x, col, alt, turn, pump, moving, logo=None):
     d.line((x + 12, 27, x + 37, 27), fill=(170, 170, 180))          # side rod
 
 
-def _car(d, x, width, edge, turn, top=5):
+def _car_plain(d, x, width, edge, turn, top=5):
     d.rectangle((x, top, x + width, 25), fill=(22, 26, 40), outline=edge)
     for wx in (x + 7, x + width - 7):
         _wheel(d, wx, 27, 3, turn)
 
 
-def anim_score(w, text):
+def _sleigh_engine(d, x, pump, moving, i):
+    """Christmas week's locomotive, facing left and 46px long: two reindeer pulling Santa's sleigh,
+    Santa waving both arms when it stops."""
+    BROWN, ANT = (140, 85, 40), (200, 170, 120)
+    gallop = (i // 3) % 2 if moving else 0
+    for n, rx in enumerate((x + 4, x + 15)):                   # reindeer, front one red-nosed
+        d.ellipse((rx, 18, rx + 8, 23), fill=BROWN)
+        d.line((rx + 1, 19, rx - 1, 15), fill=BROWN, width=2)   # neck
+        d.rectangle((rx - 3, 13, rx, 15), fill=BROWN)           # head
+        d.line((rx - 1, 12, rx - 2, 9), fill=ANT)               # antlers
+        d.line((rx, 12, rx + 2, 9), fill=ANT)
+        d.point((rx - 3, 10), fill=ANT)
+        for lx in (rx + 1, rx + 7):
+            d.line((lx, 23, lx + (-2 if gallop else 1), 29), fill=BROWN)
+        if n == 0:
+            d.point((rx - 4, 14), fill=(255, 40, 40) if (i // 6) % 3 else (255, 160, 160))
+    d.line((x + 12, 20, x + 15, 20), fill=GOLD)                 # harness
+    d.line((x + 23, 20, x + 27, 20), fill=GOLD)
+    d.polygon([(x + 26, 14), (x + 45, 14), (x + 45, 27), (x + 28, 27)], fill=(200, 25, 35))   # sleigh
+    d.line((x + 26, 14, x + 45, 14), fill=GOLD)
+    d.line((x + 25, 29, x + 46, 29), fill=GOLD)                 # runner, curled at the front
+    d.point((x + 24, 28), fill=GOLD)
+    d.point((x + 24, 27), fill=GOLD)
+    d.ellipse((x + 38, 5, x + 46, 14), fill=(150, 100, 50))     # sack
+    d.rectangle((x + 30, 7, x + 36, 14), fill=XRED)             # Santa
+    d.ellipse((x + 31, 2, x + 35, 7), fill=(240, 200, 170))
+    d.line((x + 31, 7, x + 35, 7), fill=XWHITE)                 # beard
+    d.line((x + 31, 2, x + 35, 2), fill=XRED)                   # hat
+    d.point((x + 36, 1), fill=XWHITE)
+    up = pump if not moving else 0.2
+    for side, ax in ((-1, x + 30), (1, x + 36)):
+        hy = 8 - int(6 * up)
+        hx = ax + side * (2 + int(2 * up))
+        d.line((ax, 9, hx, hy), fill=XRED, width=2)
+        d.point((hx, hy - 1), fill=XWHITE)
+
+
+def _sled(d, x, width, edge, turn, top=5):
+    """A car for the sleigh: a gift box on runners, with lights along its top edge."""
+    d.rectangle((x, top, x + width, 25), fill=(22, 26, 40), outline=edge)
+    d.line((x + 1, 27, x + width - 1, 27), fill=GOLD)
+    for k in range(x + 4, x + width - 2, 9):
+        d.line((k, 25, k, 27), fill=GOLD)
+    for n, k in enumerate(range(x + 3, x + width - 1, 6)):
+        on = (n + int(-turn)) % 3
+        d.point((k, top), fill=(XRED, XGREEN, GOLD)[on])
+
+
+_car = _car_plain
+
+
+def anim_score(w, text, sleigh=False):
     """A game on a ticket scored: a train pulls the update in. The engine wears the scoring team's
     colors and the engineer pumps his arms; the cars carry the play and both teams' logos and scores.
     It eases in to a stop in the middle, celebrates, then pulls away.
@@ -870,10 +921,16 @@ def anim_score(w, text):
             p = ((i - t_in - t_hold) / t_out) ** 2          # ease in: gets going, then gone
             x = int(stop + (-total - 10 - stop) * p)
             moving = True
-        img, d = canvas(w)
-        d.line((0, 31, w, 31), fill=(70, 70, 80))            # the track
-        for k in range(-(x % 8), w, 8):
-            d.point((k, 31), fill=(110, 90, 60))
+        img, d = canvas(w, (3, 6, 18) if sleigh else (0, 0, 0))
+        if sleigh:   # a snowy night instead of the track
+            d.rectangle((0, 30, w, 31), fill=(200, 210, 225))
+            for k in range(-(x % 11), w, 11):
+                d.point((k, 29), fill=(150, 160, 180))
+        else:
+            d.line((0, 31, w, 31), fill=(70, 70, 80))            # the track
+            for k in range(-(x % 8), w, 8):
+                d.point((k, 31), fill=(110, 90, 60))
+        _car = _sled if sleigh else _car_plain
         turn = -x / 4.0
         pump = abs(math.sin(i * 0.55))
         # cars, drawn behind the engine's couplers
@@ -925,6 +982,13 @@ def anim_score(w, text):
                        fill=(GOLD if flash else WHITE) if mine else R.DIM)
             cx += cw
         d.line((x + 46, 22, x + 46 + gap, 22), fill=(120, 120, 130))
+        if sleigh:
+            _sleigh_engine(d, x, pump, moving, i)
+            if i % 2 == 0 and -10 < x + 46 < w + 10:   # sparkles kicked up behind the sleigh
+                smoke.p.append([x + 47, random.uniform(20, 29), random.uniform(0.3, 1.0), -random.uniform(0.1, 0.5), random.choice([GOLD, XWHITE, (180, 200, 255)]), 14])
+            smoke.step(d, gravity=0.0, drag=0.96)
+            yield img, DT
+            continue
         _engine(img, d, x, col, alt, turn, pump, moving)
         if i % (3 if moving else 6) == 0 and -10 < x + 12 < w:   # smoke from the stack
             smoke.p.append([x + 12, 5, random.uniform(0.3, 1.2), -random.uniform(0.4, 0.9), (170, 170, 180), 20])
@@ -1474,6 +1538,155 @@ def anim_score_bomber(w, text, sleigh=False):
         embers.step(d, gravity=-0.01, drag=0.98)
         yield img, DT
 
+def _xmas_setup(w, text):
+    try:
+        gid, side, play, as_, hs = text.split('|')
+    except ValueError:
+        return None
+    teams = CONTEXT['teams'].get(gid)
+    if not teams:
+        return None
+    away, home, sport = teams
+    me = away if side == 'a' else home
+    col = _team_col(me)
+    word = {'TOUCHDOWN': 'TD', 'FIELD GOAL': 'FG'}.get(play, play)
+    return lambda w_max: [_glow_sign(me, away, home, sport, word, as_, hs, side, col, f, w_max) for f in (False, True)]
+
+
+def _tree(d, tx, lit, star, i):
+    """Christmas tree, 24px wide, standing on the ground. lit = how many of its lights are on."""
+    d.rectangle((tx + 10, 27, tx + 13, 30), fill=(110, 70, 35))
+    for (a, b, top) in ((2, 22, 14), (4, 20, 8), (6, 18, 3)):
+        d.polygon([(tx + a, top + 12 if top < 8 else top + 12), (tx + b, top + 12), (tx + 12, top)], fill=(20, 110, 50))
+    for n, (lx, ly) in enumerate(TREE_LIGHTS[:lit]):
+        c = (XRED, GOLD, (80, 150, 255), XWHITE)[(n + i // 8) % 4]
+        d.point((tx + lx, ly), fill=c)
+    if star:
+        c = GOLD if (i // 5) % 2 else (255, 240, 170)
+        d.line((tx + 12, 0, tx + 12, 4), fill=c)
+        d.line((tx + 10, 2, tx + 14, 2), fill=c)
+
+
+TREE_LIGHTS = [(12, 6), (10, 10), (14, 11), (8, 14), (15, 15), (11, 17), (6, 20), (13, 21), (17, 19), (9, 23), (5, 25), (15, 24), (19, 25), (12, 25)]
+
+
+def anim_score_tree(w, text):
+    """Christmas week: a tree lights up bulb by bulb, the star catches, a string of lights swags out
+    across the strip and the score glows underneath it."""
+    mk = _xmas_setup(w, text)
+    if not mk:
+        return
+    tx = 3
+    signs = mk(w - 36)
+    sw, sh = signs[0].size
+    room = sx = max(tx + 28, (w - sw) // 2 + 8)
+    if sx + sw > w - 2:
+        sx = max(1, w - sw - 2)
+    sy = 31 - sh
+    n_lit, n_star, n_str, n_hold, n_fade = int(1.0 * FPS), int(0.3 * FPS), int(0.6 * FPS), int(2.6 * FPS), int(0.5 * FPS)
+    sp = Particles()
+    black = Image.new('RGB', (sw, sh), (3, 6, 18))
+    end = n_lit + n_star + n_str + n_hold + n_fade
+    for i in range(end):
+        img, d = canvas(w, (3, 6, 18))
+        d.line((0, 31, w, 31), fill=(200, 210, 225))
+        lit = min(len(TREE_LIGHTS), int(len(TREE_LIGHTS) * i / n_lit))
+        star = i >= n_lit
+        if i == n_lit:
+            sp.burst(tx + 12, 2, 30, speed=(0.8, 2.5), cols=[GOLD, XWHITE, (255, 240, 170)])
+        _tree(d, tx, lit, star, i)
+        # the string of lights, from the treetop out to the right edge
+        k = i - n_lit - n_star
+        if k >= 0:
+            u_max = min(1.0, k / n_str)
+            x0, x1 = tx + 18, w - 1
+            for n, bx in enumerate(range(x0, x1, 7)):
+                u = (bx - x0) / max(1, x1 - x0)
+                if u > u_max:
+                    break
+                by = 3 + int(5 * abs(math.sin(math.pi * u * 2)))
+                if n:
+                    d.line((prev[0], prev[1], bx, by), fill=(40, 70, 40))
+                on = (n + i // 6) % 4 != 0
+                d.rectangle((bx, by + 1, bx + 1, by + 2), fill=(XRED, XGREEN, GOLD, (80, 150, 255))[n % 4] if on else (40, 40, 50))
+                prev = (bx, by)
+        # the score fades in under the lights
+        j = k - n_str
+        if j >= 0:
+            a = min(1.0, j / (0.4 * FPS)) if j < n_hold else max(0.0, 1 - (j - n_hold) / n_fade)
+            flash = j < n_hold and (j // 5) % 2 == 0
+            img.paste(Image.blend(black, signs[1 if flash else 0], a), (sx, sy))
+            d = ImageDraw.Draw(img)
+            if sx < tx + 26:   # a long sign on a short strip covers the tree: put the tree back in front
+                _tree(d, tx, lit, star, i)
+        sp.step(d, gravity=0.05)
+        yield img, DT
+
+
+def _present(d, cx, y, lid_dy, wob):
+    """A wrapped present 30x16, bottom at y. lid_dy lifts the lid off."""
+    x0 = cx - 15 + wob
+    d.rectangle((x0, y - 15, x0 + 30, y), fill=XGREEN)
+    d.rectangle((x0 + 13, y - 15, x0 + 17, y), fill=XRED)
+    ly = y - 19 - lid_dy
+    d.rectangle((x0 - 2, ly, x0 + 32, ly + 4), fill=(25, 150, 60))
+    d.rectangle((x0 + 13, ly, x0 + 17, ly + 4), fill=XRED)
+    d.ellipse((x0 + 6, ly - 5, x0 + 15, ly + 1), outline=GOLD)     # bow
+    d.ellipse((x0 + 15, ly - 5, x0 + 24, ly + 1), outline=GOLD)
+    d.rectangle((x0 + 14, ly - 2, x0 + 16, ly), fill=GOLD)
+
+
+def anim_score_present(w, text):
+    """Christmas week: a present drops in and bounces, shakes, the lid pops off in a burst of
+    sparkles and the score rises out of the box."""
+    mk = _xmas_setup(w, text)
+    if not mk:
+        return
+    signs = mk(w - 8)
+    sw, sh = signs[0].size
+    sx, sy = (w - sw) // 2, (H - sh) // 2
+    cx = w // 2
+    n_drop, n_shake, n_pop, n_rise, n_hold, n_fade = int(0.8 * FPS), int(0.5 * FPS), int(0.25 * FPS), int(0.5 * FPS), int(2.4 * FPS), int(0.5 * FPS)
+    sp = Particles()
+    black = Image.new('RGB', (sw, sh), (3, 6, 18))
+    t1 = n_drop + n_shake
+    t2 = t1 + n_pop
+    end = t2 + n_rise + n_hold + n_fade
+    for i in range(end):
+        img, d = canvas(w, (3, 6, 18))
+        d.line((0, 31, w, 31), fill=(200, 210, 225))
+        if i < n_drop:
+            y = int(-2 + 33 * bounce(i / n_drop))
+            _present(d, cx, y, 0, 0)
+        elif i < t1:
+            _present(d, cx, 31, (i % 4 == 0) * 1, [0, 1, 0, -1][i % 4])
+        else:
+            k = i - t1
+            if k == 0:
+                sp.burst(cx, 12, 70, speed=(1.0, 4.0), cols=XMAS_CONFETTI + [XWHITE], up=1.2)
+            j = k - n_pop
+            # the score rises out of the open box
+            if j >= 0:
+                q = ease_out(min(1.0, j / n_rise))
+                yy = int(31 + (sy - 31) * q)
+                a = 1.0 if j < n_rise + n_hold else max(0.0, 1 - (j - n_rise - n_hold) / n_fade)
+                flash = n_rise <= j < n_rise + n_hold and (j // 5) % 2 == 0
+                img.paste(Image.blend(black, signs[1 if flash else 0], a), (sx, yy))
+                d = ImageDraw.Draw(img)
+            # the box sinks away once the score is out; the lid flies off the top
+            box_y = 31 + max(0, (j - n_rise // 2)) * 3 if j >= 0 else 31
+            if box_y < 31 + 22:
+                _present(d, cx, box_y, 6 + k * 5, 0)
+            if j >= n_rise and i % 4 == 0 and a > 0.5:
+                sp.burst(random.uniform(sx, sx + sw), random.choice([sy - 1, sy + sh]), 3, speed=(0.2, 0.9), cols=[GOLD, XWHITE], life=(8, 14))
+        sp.step(d, gravity=0.1)
+        yield img, DT
+
+
+def anim_score_sleigh_train(w, text):
+    return anim_score(w, text, sleigh=True)
+
+
 _score_turn = [0]
 
 
@@ -1481,7 +1694,7 @@ def anim_score_any(w, text):
     """Scoring plays take turns, newest first: bomber, rocket, train, crane, then the bomber again..."""
     order = (anim_score_bomber, anim_score_rocket, anim_score, anim_score_crane)
     if xmas():   # the sleigh every other score
-        order = (anim_score_sleigh, anim_score_rocket, anim_score_sleigh, anim_score, anim_score_sleigh, anim_score_crane)
+        order = (anim_score_sleigh, anim_score_tree, anim_score_sleigh_train, anim_score_present)
     fn = order[_score_turn[0] % len(order)]
     _score_turn[0] += 1
     return fn(w, text)
@@ -1491,13 +1704,14 @@ ANIMS = {
     'winner': anim_winner, 'covered': anim_covered, 'over': anim_over, 'under': anim_under, 'hit': anim_hit,
     'fieldgoal': anim_fieldgoal, 'nogood': anim_nogood, 'short': anim_short, 'injury': anim_injury, 'score': anim_score_any,
     'train': anim_score, 'crane': anim_score_crane, 'rocket': anim_score_rocket, 'bomber': anim_score_bomber, 'sleigh': anim_score_sleigh,
+    'sleightrain': anim_score_sleigh_train, 'tree': anim_score_tree, 'present': anim_score_present,
 }
 
 
 def play(name, width, text=''):
     name, _, arg = (name or '').partition(':')   # e.g. 'short:64:69.5'
-    if xmas() and name == 'bomber':
-        name = 'sleigh'
+    if xmas():   # Christmas week: every score animation has a holiday version
+        name = {'bomber': 'sleigh', 'train': 'sleightrain', 'rocket': 'tree', 'crane': 'present'}.get(name, name)
     fn = ANIMS.get(name)
     if not fn:
         return iter(())
